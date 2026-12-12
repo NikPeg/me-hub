@@ -88,4 +88,5 @@ async def toggle(
     else:
         await session.commit()
         await callback.answer()
-    await show_in_place(callback, await checkin_view(session, user, day) or NO_HABITS_VIEW)
+    view = await checkin_view(session, user, day, kind=callback_data.kind)
+    await show_in_place(callback, view or NO_HABITS_VIEW)

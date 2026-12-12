@@ -8,7 +8,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from me_hub.bot import texts
 from me_hub.bot.formatting import format_day_button
-from me_hub.core.models import Habit
+from me_hub.core.models import Habit, HabitKind
 
 DAY_PICKER_DAYS = 7
 
@@ -16,6 +16,13 @@ DAY_PICKER_DAYS = 7
 class ToggleCheck(CallbackData, prefix="chk"):
     habit_id: int
     day: str
+    kind: HabitKind | None = None
+
+
+class SetHabitKind(CallbackData, prefix="kind"):
+    habit_id: int
+    kind: HabitKind
+    in_list: bool
 
 
 class PickDay(CallbackData, prefix="day"):
@@ -43,13 +50,15 @@ def site_markup() -> InlineKeyboardMarkup:
     )
 
 
-def checkin_markup(habits: Sequence[Habit], done_ids: set[int], day: date) -> InlineKeyboardMarkup:
+def checkin_markup(
+    habits: Sequence[Habit], done_ids: set[int], day: date, kind: HabitKind | None = None
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for habit in habits:
         mark = "✅" if habit.id in done_ids else "⬜️"
         builder.button(
             text=f"{mark} {habit.name}",
-            callback_data=ToggleCheck(habit_id=habit.id, day=day.isoformat()),
+            callback_data=ToggleCheck(habit_id=habit.id, day=day.isoformat(), kind=kind),
         )
     builder.adjust(1)
     return builder.as_markup()
@@ -73,6 +82,15 @@ def habits_markup(habits: Sequence[Habit]) -> InlineKeyboardMarkup:
             text=f"✏️ {habit.name}",
             callback_data=HabitAction(action=HabitActionKind.RENAME, habit_id=habit.id),
         )
+        evening = habit.kind == HabitKind.EVENING
+        builder.button(
+            text=texts.KIND_ICONS[HabitKind.EVENING if evening else HabitKind.DAY],
+            callback_data=SetHabitKind(
+                habit_id=habit.id,
+                kind=HabitKind.DAY if evening else HabitKind.EVENING,
+                in_list=True,
+            ),
+        )
         builder.button(
             text=texts.CHANGE_COLOR_BUTTON,
             callback_data=HabitAction(action=HabitActionKind.COLOR, habit_id=habit.id),
@@ -85,7 +103,7 @@ def habits_markup(habits: Sequence[Habit]) -> InlineKeyboardMarkup:
             text=texts.DELETE_ICON,
             callback_data=HabitAction(action=HabitActionKind.DELETE, habit_id=habit.id),
         )
-    builder.adjust(4)
+    builder.adjust(5)
     return builder.as_markup()
 
 
@@ -114,4 +132,17 @@ def confirm_archive_markup(habit_id: int) -> InlineKeyboardMarkup:
         callback_data=HabitAction(action=HabitActionKind.BACK, habit_id=habit_id),
     )
     builder.adjust(2)
+    return builder.as_markup()
+
+
+def habit_kind_markup(habit: Habit) -> InlineKeyboardMarkup:
+    """Choice shown right after adding a habit; the current kind is checked."""
+    builder = InlineKeyboardBuilder()
+    for kind in HabitKind:
+        mark = "✅ " if habit.kind == kind else ""
+        builder.button(
+            text=f"{mark}{texts.KIND_BUTTONS[kind]}",
+            callback_data=SetHabitKind(habit_id=habit.id, kind=kind, in_list=False),
+        )
+    builder.adjust(1)
     return builder.as_markup()

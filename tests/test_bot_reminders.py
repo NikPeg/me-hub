@@ -11,9 +11,10 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from me_hub.bot import texts
+from me_hub.bot.keyboards import ToggleCheck
 from me_hub.bot.reminders import ReminderScheduler, send_evening_checkin, send_morning_reminder
 from me_hub.core.habits import add_habit, local_today, toggle_check
-from me_hub.core.models import User
+from me_hub.core.models import HabitKind, User
 
 
 @dataclass
@@ -104,7 +105,7 @@ async def test_morning_reminder_sent_when_yesterday_is_empty(
     callback_data = message.reply_markup.inline_keyboard[0][0].callback_data
     yesterday = local_today(owner) - timedelta(days=1)
     assert callback_data is not None
-    assert callback_data.endswith(yesterday.isoformat())
+    assert ToggleCheck.unpack(callback_data).day == yesterday.isoformat()
 
 
 async def test_morning_reminder_skipped_when_yesterday_marked(
@@ -120,6 +121,74 @@ async def test_morning_reminder_skipped_when_yesterday_marked(
     await send_morning_reminder(sender, session_factory, owner.id)
 
     assert sender.sent == []
+
+
+def button_texts(message: SentMessage) -> list[str]:
+    assert message.reply_markup is not None
+    return [row[0].text for row in message.reply_markup.inline_keyboard]
+
+
+async def test_evening_habits_are_asked_next_morning(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner: User,
+    sender: FakeSender,
+) -> None:
+    day_habit = await add_habit(session, owner, "Run")
+    evening_habit = await add_habit(session, owner, "Read", HabitKind.EVENING)
+    yesterday = local_today(owner) - timedelta(days=1)
+    await toggle_check(session, owner, day_habit.id, yesterday)
+    await session.commit()
+
+    await send_evening_checkin(sender, session_factory, owner.id)
+    evening, catchup = sender.sent
+    assert evening.text.startswith(texts.EVENING_INTRO)
+    assert button_texts(evening) == ["⬜️ Run"]
+    assert catchup.text.startswith(texts.EVENING_CATCHUP_INTRO)
+    assert button_texts(catchup) == ["⬜️ Read"]
+
+    sender.sent.clear()
+    await send_morning_reminder(sender, session_factory, owner.id)
+    [morning] = sender.sent
+    assert morning.text.startswith(texts.MORNING_EVENING_INTRO)
+    assert morning.reply_markup is not None
+    callback_data = morning.reply_markup.inline_keyboard[0][0].callback_data
+    assert callback_data is not None
+    assert ToggleCheck.unpack(callback_data) == ToggleCheck(
+        habit_id=evening_habit.id, day=yesterday.isoformat(), kind=HabitKind.EVENING
+    )
+
+
+async def test_evening_catchup_skipped_when_morning_was_answered(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner: User,
+    sender: FakeSender,
+) -> None:
+    habit = await add_habit(session, owner, "Read", HabitKind.EVENING)
+    await toggle_check(session, owner, habit.id, local_today(owner) - timedelta(days=1))
+    await session.commit()
+
+    await send_evening_checkin(sender, session_factory, owner.id)
+
+    assert sender.sent == []
+
+
+async def test_morning_asks_all_habits_when_day_habits_missed(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner: User,
+    sender: FakeSender,
+) -> None:
+    await add_habit(session, owner, "Run")
+    await add_habit(session, owner, "Read", HabitKind.EVENING)
+    await session.commit()
+
+    await send_morning_reminder(sender, session_factory, owner.id)
+
+    [message] = sender.sent
+    assert message.text.startswith(texts.MORNING_INTRO)
+    assert button_texts(message) == ["⬜️ Run", "⬜️ Read"]
 
 
 async def test_send_failure_is_logged_not_raised(

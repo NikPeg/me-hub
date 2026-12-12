@@ -82,5 +82,7 @@ def test_upgrade_assigns_colors_to_existing_habits(
             )
             assert len(set(colors)) == 2
             assert set(colors) <= set(HABIT_COLORS)
+            kinds: list[str] = list(connection.execute(text("SELECT kind FROM habits")).scalars())
+            assert kinds == ["day", "day"]
     finally:
         engine.dispose()

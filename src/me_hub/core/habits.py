@@ -5,7 +5,14 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from me_hub.core.colors import random_habit_color
-from me_hub.core.models import Habit, HabitCheck, User, normalize_habit_name, utcnow
+from me_hub.core.models import (
+    Habit,
+    HabitCheck,
+    HabitKind,
+    User,
+    normalize_habit_name,
+    utcnow,
+)
 
 MAX_BACKFILL_DAYS = 365
 
@@ -50,12 +57,13 @@ async def ensure_user(
     return user
 
 
-async def active_habits(session: AsyncSession, user_id: int) -> list[Habit]:
-    result = await session.scalars(
-        select(Habit)
-        .where(Habit.user_id == user_id, Habit.archived_on.is_(None))
-        .order_by(Habit.position, Habit.id)
-    )
+async def active_habits(
+    session: AsyncSession, user_id: int, kind: HabitKind | None = None
+) -> list[Habit]:
+    query = select(Habit).where(Habit.user_id == user_id, Habit.archived_on.is_(None))
+    if kind is not None:
+        query = query.where(Habit.kind == kind)
+    result = await session.scalars(query.order_by(Habit.position, Habit.id))
     return list(result)
 
 
@@ -95,7 +103,9 @@ async def _ensure_unique_name(
             raise DuplicateHabitError(habit.name)
 
 
-async def add_habit(session: AsyncSession, user: User, name: str) -> Habit:
+async def add_habit(
+    session: AsyncSession, user: User, name: str, kind: HabitKind = HabitKind.DAY
+) -> Habit:
     name = normalize_habit_name(name)
     await _ensure_unique_name(session, user.id, name)
     last_position = await session.scalar(
@@ -107,6 +117,7 @@ async def add_habit(session: AsyncSession, user: User, name: str) -> Habit:
         name=name,
         color=random_habit_color(used_colors),
         position=(last_position or 0) + 1,
+        kind=kind,
         started_on=local_today(user),
     )
     session.add(habit)
@@ -118,6 +129,15 @@ async def change_habit_color(session: AsyncSession, user_id: int, habit_id: int)
     habit = await get_active_habit(session, user_id, habit_id)
     used_colors = (other.color for other in await active_habits(session, user_id))
     habit.color = random_habit_color(used_colors, current=habit.color)
+    await session.flush()
+    return habit
+
+
+async def set_habit_kind(
+    session: AsyncSession, user_id: int, habit_id: int, kind: HabitKind
+) -> Habit:
+    habit = await get_active_habit(session, user_id, habit_id)
+    habit.kind = kind
     await session.flush()
     return habit
 
@@ -147,13 +167,15 @@ async def done_habit_ids(session: AsyncSession, user_id: int, day: date) -> set[
     return set(result)
 
 
-async def has_checks_on(session: AsyncSession, user_id: int, day: date) -> bool:
-    query = select(
-        exists().where(
-            HabitCheck.habit_id == Habit.id, Habit.user_id == user_id, HabitCheck.day == day
-        )
+async def has_checks_on(
+    session: AsyncSession, user_id: int, day: date, kind: HabitKind | None = None
+) -> bool:
+    condition = exists().where(
+        HabitCheck.habit_id == Habit.id, Habit.user_id == user_id, HabitCheck.day == day
     )
-    return bool(await session.scalar(query))
+    if kind is not None:
+        condition = condition.where(Habit.kind == kind)
+    return bool(await session.scalar(select(condition)))
 
 
 async def toggle_check(session: AsyncSession, user: User, habit_id: int, day: date) -> bool:

@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from me_hub.bot import texts
 from me_hub.bot.views import View, checkin_view
-from me_hub.core.habits import has_checks_on, local_today
-from me_hub.core.models import User
+from me_hub.core.habits import active_habits, has_checks_on, local_today
+from me_hub.core.models import HabitKind, User
 
 logger = logging.getLogger(__name__)
 
@@ -29,27 +29,47 @@ class MessageSender(Protocol):
 async def send_evening_checkin(
     sender: MessageSender, session_factory: async_sessionmaker[AsyncSession], user_id: int
 ) -> None:
+    """Asks about today's day habits, and again about yesterday's evening habits if the
+    morning check-in left them all unmarked."""
     async with session_factory() as session:
         user = await session.get(User, user_id)
         if user is None:
             return
-        view = await checkin_view(session, user, local_today(user), intro=texts.EVENING_INTRO)
-    if view is not None:
-        await _send(sender, user_id, view)
+        today = local_today(user)
+        yesterday = today - timedelta(days=1)
+        views = [
+            await checkin_view(session, user, today, texts.EVENING_INTRO, HabitKind.DAY),
+        ]
+        if not await has_checks_on(session, user_id, yesterday, HabitKind.EVENING):
+            views.append(
+                await checkin_view(
+                    session, user, yesterday, texts.EVENING_CATCHUP_INTRO, HabitKind.EVENING
+                )
+            )
+    for view in views:
+        if view is not None:
+            await _send(sender, user_id, view)
 
 
 async def send_morning_reminder(
     sender: MessageSender, session_factory: async_sessionmaker[AsyncSession], user_id: int
 ) -> None:
-    """Asks to fill in yesterday when nothing was marked for it."""
+    """Asks about yesterday's evening habits, or about all of yesterday's habits when none of
+    its day habits were marked."""
     async with session_factory() as session:
         user = await session.get(User, user_id)
         if user is None:
             return
         yesterday = local_today(user) - timedelta(days=1)
-        if await has_checks_on(session, user_id, yesterday):
-            return
-        view = await checkin_view(session, user, yesterday, intro=texts.MORNING_INTRO)
+        day_missed = await active_habits(
+            session, user_id, HabitKind.DAY
+        ) and not await has_checks_on(session, user_id, yesterday, HabitKind.DAY)
+        if day_missed:
+            view = await checkin_view(session, user, yesterday, texts.MORNING_INTRO)
+        else:
+            view = await checkin_view(
+                session, user, yesterday, texts.MORNING_EVENING_INTRO, HabitKind.EVENING
+            )
     if view is not None:
         await _send(sender, user_id, view)
 

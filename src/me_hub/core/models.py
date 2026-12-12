@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, time
+from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import (
@@ -55,6 +56,14 @@ def normalize_habit_name(value: str) -> str:
     return name
 
 
+class HabitKind(StrEnum):
+    """When a habit is reported: day habits in the evening check-in of the same day,
+    evening habits the next morning."""
+
+    DAY = "day"
+    EVENING = "evening"
+
+
 class UTCDateTime(TypeDecorator[datetime]):
     """Stores aware datetimes as naive UTC and returns them as aware UTC."""
 
@@ -101,11 +110,12 @@ class User(Base):
 
 class Habit(Base):
     """A tracked habit. Days are local to the owner; archived habits are not tracked from
-    `archived_on` onwards."""
+    `archived_on` onwards. `kind` only decides when the bot asks about it."""
 
     __tablename__ = "habits"
     __table_args__ = (
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
+        CheckConstraint("kind IN ('day', 'evening')", name="kind_valid"),
         Index(
             "uq_habits_user_id_name_active",
             "user_id",
@@ -122,6 +132,9 @@ class Habit(Base):
     name: Mapped[str] = mapped_column(String(HABIT_NAME_MAX_LENGTH))
     color: Mapped[str] = mapped_column(String(7), default=default_habit_color)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[HabitKind] = mapped_column(
+        String(16), default=HabitKind.DAY, server_default=HabitKind.DAY.value
+    )
     started_on: Mapped[date] = mapped_column(Date)
     archived_on: Mapped[date | None] = mapped_column(Date, default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

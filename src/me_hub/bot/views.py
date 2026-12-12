@@ -9,7 +9,7 @@ from me_hub.bot import texts
 from me_hub.bot.formatting import format_day
 from me_hub.bot.keyboards import checkin_markup, habits_markup
 from me_hub.core.habits import active_habits, done_habit_ids, local_today
-from me_hub.core.models import User
+from me_hub.core.models import HabitKind, User
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,10 +22,14 @@ NO_HABITS_VIEW = View(texts.NO_HABITS)
 
 
 async def checkin_view(
-    session: AsyncSession, user: User, day: date, intro: str | None = None
+    session: AsyncSession,
+    user: User,
+    day: date,
+    intro: str | None = None,
+    kind: HabitKind | None = None,
 ) -> View | None:
-    """Check-in message for a day, or None when there are no active habits."""
-    habits = await active_habits(session, user.id)
+    """Check-in message for a day, limited to one kind if given; None when it has no habits."""
+    habits = await active_habits(session, user.id, kind)
     if not habits:
         return None
     done_ids = await done_habit_ids(session, user.id, day)
@@ -35,7 +39,7 @@ async def checkin_view(
         total=len(habits),
     )
     text = f"{intro}\n\n{title}" if intro else title
-    return View(text, checkin_markup(habits, done_ids, day))
+    return View(text, checkin_markup(habits, done_ids, day, kind))
 
 
 async def habits_view(session: AsyncSession, user: User) -> View:

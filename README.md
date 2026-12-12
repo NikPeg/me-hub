@@ -49,7 +49,7 @@ Only the owner (`TELEGRAM_OWNER_ID`) can use the bot, in a private chat; other u
 | `/site` | send a short message with a full-row button linking to the dashboard |
 | `/today` | mark today's habits |
 | `/mark [date]` | mark another day: picker for the last week, or `28.09`, `28.09.2026`, `2026-09-28` |
-| `/habits` | list habits, rename, recolor, archive or permanently delete them |
+| `/habits` | list habits, rename, switch day/evening kind, recolor, archive or permanently delete them |
 | `/add [name]` | add a habit |
 | `/settings` | show timezone and reminder times |
 | `/timezone <IANA>` | change timezone |
@@ -58,8 +58,14 @@ Only the owner (`TELEGRAM_OWNER_ID`) can use the bot, in a private chat; other u
 
 Reminders run in-process with APScheduler, in the owner's timezone:
 
-- **evening check-in** at the configured time with a toggle button per habit;
-- **morning reminder** if nothing was marked for yesterday.
+- **evening check-in** at the configured time with a toggle button per day habit, plus
+  yesterday's evening habits if none of them were marked in the morning;
+- **morning check-in** for yesterday's evening habits, or for all of yesterday's habits if
+  none of its day habits were marked.
+
+Each habit is either a **day** habit (the default; reported the same evening) or an
+**evening** habit (done late, e.g. reading before bed; reported the next morning). The kind
+is picked with buttons right after `/add` and toggled with ☀️/🌙 in `/habits`.
 
 Days can be marked up to a year back; future days cannot.
 

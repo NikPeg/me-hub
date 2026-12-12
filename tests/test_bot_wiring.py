@@ -84,8 +84,8 @@ def test_habit_actions_include_color_change() -> None:
     habit = Habit(id=1, user_id=OWNER_ID, name="Read", started_on=DAY)
 
     buttons = habits_markup([habit]).inline_keyboard[0]
-    assert buttons[1].callback_data is not None
-    assert HabitAction.unpack(buttons[1].callback_data) == HabitAction(
+    assert buttons[2].callback_data is not None
+    assert HabitAction.unpack(buttons[2].callback_data) == HabitAction(
         action=HabitActionKind.COLOR, habit_id=habit.id
     )
 

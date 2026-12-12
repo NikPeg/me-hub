@@ -11,8 +11,10 @@ from me_hub.bot import texts
 from me_hub.bot.keyboards import (
     HabitAction,
     HabitActionKind,
+    SetHabitKind,
     confirm_archive_markup,
     confirm_delete_markup,
+    habit_kind_markup,
 )
 from me_hub.bot.messaging import show_in_place
 from me_hub.bot.views import View, habits_view
@@ -26,6 +28,7 @@ from me_hub.core.habits import (
     get_active_habit,
     get_habit,
     rename_habit,
+    set_habit_kind,
 )
 from me_hub.core.models import HABIT_NAME_MAX_LENGTH, User
 
@@ -109,7 +112,29 @@ async def _add(
         return
     await session.commit()
     await state.clear()
-    await message.answer(texts.HABIT_ADDED.format(name=escape(habit.name)))
+    await message.answer(
+        texts.HABIT_ADDED.format(name=escape(habit.name)), reply_markup=habit_kind_markup(habit)
+    )
+
+
+@router.callback_query(SetHabitKind.filter())
+async def change_kind(
+    callback: CallbackQuery, callback_data: SetHabitKind, session: AsyncSession, user: User
+) -> None:
+    try:
+        habit = await set_habit_kind(session, user.id, callback_data.habit_id, callback_data.kind)
+    except HabitNotFoundError:
+        await _habit_gone(callback, session, user)
+        return
+    await session.commit()
+    await callback.answer(
+        texts.HABIT_KIND_SET.format(name=habit.name, kind=texts.KIND_NAMES[habit.kind])
+    )
+    if callback_data.in_list:
+        view = await habits_view(session, user)
+    else:
+        view = View(texts.HABIT_ADDED.format(name=escape(habit.name)), habit_kind_markup(habit))
+    await show_in_place(callback, view)
 
 
 @router.callback_query(HabitAction.filter(F.action == HabitActionKind.RENAME))

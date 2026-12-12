@@ -19,10 +19,11 @@ from me_hub.core.habits import (
     has_checks_on,
     local_today,
     rename_habit,
+    set_habit_kind,
     toggle_check,
     update_timezone,
 )
-from me_hub.core.models import User
+from me_hub.core.models import HabitKind, User
 
 TODAY = date(2026, 10, 1)
 
@@ -173,3 +174,15 @@ async def test_update_timezone_validates(session: AsyncSession, owner: User) -> 
 
     with pytest.raises(ValueError, match="Unknown timezone"):
         await update_timezone(session, owner, "../../etc/passwd")
+
+
+async def test_habits_are_day_by_default_and_kind_can_change(
+    session: AsyncSession, owner: User
+) -> None:
+    habit = await add_habit(session, owner, "Read")
+    assert habit.kind == HabitKind.DAY
+
+    await set_habit_kind(session, owner.id, habit.id, HabitKind.EVENING)
+
+    assert await active_habits(session, owner.id, HabitKind.DAY) == []
+    assert await active_habits(session, owner.id, HabitKind.EVENING) == [habit]
